@@ -1,0 +1,7 @@
+services:
+  check:
+    build: .
+    working_dir: /work
+    volumes:
+      - .:/work
+    command: ["bash", "check.sh"]
