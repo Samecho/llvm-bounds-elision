@@ -1,15 +1,22 @@
-; RUN: %opt -load-pass-plugin=%plugin -passes='bounds-elision,simplifycfg' -verify-each -S %s | %check %s
+; RUN: %opt -load-pass-plugin=%plugin -passes='bounds-elision,simplifycfg,dce' -verify-each -S %s | %check %s
+; RUN: %opt -passes='default<O2>' -verify-each -S %s | %check --check-prefix=BASE %s
+; RUN: %opt -load-pass-plugin=%plugin -passes='function(bounds-elision,simplifycfg),default<O2>' -verify-each -S %s | %check --check-prefix=OPT %s
 
 declare void @llvm.trap()
 
+; BASE-LABEL: define i64 @scan
+; BASE: icmp ult i64 %index, %len
+; BASE: call void @llvm.trap
+; OPT-LABEL: define i64 @scan
+; OPT-NOT: call void @llvm.trap
+; OPT-LABEL: define i64 @barely_short
 ; CHECK-LABEL: define i64 @scan
 ; CHECK-NOT: icmp ult i64 %index, %len
 ; CHECK-NOT: call void @llvm.trap
-; CHECK: ret i64
 define i64 @scan(ptr %data, i64 %len, i1 %skip) {
 entry:
-  %short = icmp ult i64 %len, 8192
-  %bypass = or i1 %short, %skip
+  %need = select i1 %skip, i64 8192, i64 16384
+  %bypass = icmp ult i64 %len, %need
   br i1 %bypass, label %early, label %loop
 early:
   ret i64 -1
@@ -17,7 +24,7 @@ loop:
   %i = phi i64 [ 0, %entry ], [ %next, %read ]
   %sum = phi i64 [ 0, %entry ], [ %total, %read ]
   %twice = shl i64 %i, 1
-  %index = or i64 %twice, 1
+  %index = add i64 %twice, 1
   %in = icmp ult i64 %index, %len
   br i1 %in, label %read, label %trap
 read:
@@ -49,7 +56,7 @@ loop:
   %i = phi i64 [ 0, %entry ], [ %next, %read ]
   %sum = phi i64 [ 0, %entry ], [ %total, %read ]
   %twice = shl i64 %i, 1
-  %index = or i64 %twice, 1
+  %index = add i64 %twice, 1
   %in = icmp ult i64 %index, %len
   br i1 %in, label %read, label %trap
 read:

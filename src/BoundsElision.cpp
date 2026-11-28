@@ -66,15 +66,25 @@ bool impliesLength(Value *condition, bool truth, Value *length, const APInt &las
         std::swap(lhs, rhs);
         predicate = ICmpInst::getSwappedPredicate(predicate);
     }
-    const auto *literal = dyn_cast<ConstantInt>(rhs);
-    if (lhs != length || !literal)
+    if (lhs != length)
+        return false;
+    std::optional<APInt> lower;
+    if (const auto *literal = dyn_cast<ConstantInt>(rhs)) {
+        lower = literal->getValue();
+    } else if (const auto *choice = dyn_cast<SelectInst>(rhs)) {
+        const auto *whenTrue = dyn_cast<ConstantInt>(choice->getTrueValue());
+        const auto *whenFalse = dyn_cast<ConstantInt>(choice->getFalseValue());
+        if (whenTrue && whenFalse)
+            lower = APIntOps::umin(whenTrue->getValue(), whenFalse->getValue());
+    }
+    if (!lower)
         return false;
     switch (predicate) {
     case ICmpInst::ICMP_UGT:
-        return literal->getValue().uge(last);
+        return lower->uge(last);
     case ICmpInst::ICMP_UGE:
     case ICmpInst::ICMP_EQ:
-        return literal->getValue().ugt(last);
+        return lower->ugt(last);
     default:
         return false;
     }
